@@ -27,14 +27,22 @@ canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
 #body{opacity:1;visibility:visible;transition:opacity .3s .1s,visibility 0s}
 #app.bare #body{opacity:0;visibility:hidden;transition:opacity .2s,visibility 0s .4s}
 #app.bare .fab{opacity:0;pointer-events:none}
-#app.bare #pal{display:none}
+#app.bare #pal,#app.bare #ared{display:none}
 .grab{height:26px;display:flex;align-items:center;justify-content:center;cursor:pointer}
 .grab i{width:38px;height:4px;border-radius:2px;background:var(--fg)}
-.row{display:grid;grid-template-columns:98px 1fr 36px;align-items:center;gap:6px;height:38px}
+.row{display:grid;grid-template-columns:98px 1fr 60px;align-items:center;gap:6px;height:38px}
 .row span{font-weight:700}
 .row b{font-weight:400;font-size:14px;text-align:right;font-variant-numeric:tabular-nums}
+.val{border:0;border-radius:0;background:transparent;color:var(--fg);font:inherit;font-weight:700;text-align:left;padding:0;margin:0;cursor:pointer;font-variant-numeric:tabular-nums;height:38px}
+#ared{position:absolute;left:12px;top:60px;display:none;align-items:center;gap:8px;padding:12px;background:var(--bg);border:2px solid var(--fg);border-radius:16px;max-width:calc(100% - 28px);box-sizing:border-box}
+#ared.open{display:flex}
+#ared input{width:5.4em;min-width:0;font:inherit;font-size:16px;color:var(--fg);background:transparent;border:1.5px solid var(--fg);border-radius:10px;padding:7px 6px;text-align:center;-moz-appearance:textfield;appearance:textfield}
+#ared input::placeholder{color:var(--fg);opacity:.45}
+#ared input::-webkit-outer-spin-button,#ared input::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
+#ared button{border:0;background:var(--fg);color:var(--bg);font:inherit;font-size:14px;font-weight:600;padding:9px 14px;border-radius:10px;cursor:pointer}
 #more{display:none;margin-top:4px;padding-top:4px;border-top:1px solid var(--fg)}
 #panel.more #more{display:block}
+#svg{display:none}#panel.more #svg{display:inline}
 .acts{display:flex;justify-content:space-between;margin-top:6px}
 .acts button{border:0;background:transparent;color:var(--fg);font:inherit;font-weight:400;padding:6px 0;cursor:pointer}
 input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:28px;background:transparent;margin:0}
@@ -51,12 +59,13 @@ input[type=range]::-moz-range-thumb{width:20px;height:20px;border:0;border-radiu
  <button class="fab" id="pbtn" style="left:60px" aria-label="Colors and texture"><i class="dot"></i></button>
  <button class="fab" id="comb" style="right:12px" aria-pressed="false">Curvature comb</button>
  <div id="pal"><div class="sws" id="sws"></div><div class="tgs"><button class="tg" id="grain">Grain</button><button class="tg" id="paper">Paper</button></div></div>
+ <div id="ared"><input id="aw" type="number" inputmode="decimal" min="0" step="any" placeholder="Width" aria-label="Width"><span>×</span><input id="ah" type="number" inputmode="decimal" min="0" step="any" placeholder="Height" aria-label="Height"><button id="aok">Set</button></div>
  <div id="panel">
   <div class="grab" id="grab" title="Show or hide controls"><i></i></div>
   <div id="body">
    <div id="main"></div>
    <div id="more"></div>
-   <div class="acts"><button id="size">Size</button><button id="reset">Reset</button></div>
+   <div class="acts"><button id="size">More</button><button id="svg">SVG</button><button id="reset">Reset</button></div>
   </div>
  </div>
 </div>
@@ -67,11 +76,29 @@ const $=s=>document.querySelector(s),root=document.documentElement,app=$('#app')
 const R6=x=>{const x2=x*x;return x2*x2*(2.5-3*x+x2)};
 const sm=t=>{t=Math.max(0,Math.min(1,t));return t*t*(3-2*t)};
 // ramp widths f1 (next to the top/bottom side) and f2 (next to the left/right side) fade out as that side runs out of straight length,
-// so round ends stay one constant-curvature arc instead of showing a notch where two corners meet
+// so round ends stay one constant-curvature arc instead of showing a notch where two corners meet.
+// TAU tilts the curvature along the corner (weight e^(-TAU*u)): TAU>0 flattens the far end of the corner and tightens the near one (squash).
+let TAU=0;
+const TAB=new Map();let LT=null,L1=-1,L2=-1,LK=0;
+function tab(f1,f2,k){
+ if(LT&&f1===L1&&f2===L2&&k===LK)return LT;
+ L1=f1;L2=f2;LK=k;LT=tab2(f1,f2,k);return LT;
+}
+function tab2(f1,f2,k){
+ const key=f1.toFixed(6)+'|'+f2.toFixed(6)+'|'+k.toFixed(4);let C=TAB.get(key);
+ if(C)return C;
+ if(TAB.size>300)TAB.clear();
+ const N=512,sd=x=>{x=x<0?0:x>1?1:x;return x*x*x*(10-15*x+6*x*x)},ph=v=>k>0?2*v-v*v:v*v,sl=v=>(v<f1?sd(v/f1):1)*(v>1-f2?sd((1-v)/f2):1)*Math.exp(-k*ph(v));
+ C=new Float64Array(N+1);
+ for(let i=1;i<=N;i++)C[i]=C[i-1]+sl((i-.5)/N)/N;
+ const T=C[N];for(let i=0;i<=N;i++)C[i]/=T;
+ TAB.set(key,C);return C;
+}
 function head(u,f1,f2,TB,ea,c,eh,ev){
- const tot=1-(f1+f2)/2;
- const P=u<f1?f1*R6(u/f1):u>1-f2?tot-f2*R6((1-u)/f2):f1/2+(u-f1);
- return ea+c*(eh*u+(ev-eh)*R6(u))+TB*P/tot;
+ let g;
+ if(TAU===0){const x=u<f1?f1*R6(u/f1):u>1-f2?1-(f1+f2)/2-f2*R6((1-u)/f2):f1/2+(u-f1);g=x/(1-(f1+f2)/2)}
+ else{const C=tab(f1,f2,TAU),p=u*512,i=Math.min(511,Math.floor(p)),t=p-i;g=C[i]+(C[i+1]-C[i])*t}
+ return ea+c*(eh*u+(ev-eh)*R6(u))+TB*g;
 }
 // quarter outline: top-middle (heading 0) to right-middle (heading 90deg): half-side a, corner c, half-side b
 function quarter(a,b,c,eh,ev,f1,f2,n,pts){
@@ -88,8 +115,14 @@ function quarter(a,b,c,eh,ev,f1,f2,n,pts){
  if(pts&&b>.02)for(let i=1;i<=nh;i++){const s=b*i/nh;pts.push([x0+(Math.cos(eb-ev*s)-Math.cos(eb))/ev,y0+(Math.sin(eb)-Math.sin(eb-ev*s))/ev])}
  const E=[x0+(1-Math.cos(eb))/ev,y0+Math.sin(eb)/ev];E.mid=mid;E.j1=j1;E.j2=[x0,y0];return E;
 }
+function XY(f1,f2){
+ const n=240;let X=0,Y=0;
+ for(let i=0;i<n;i++){const th=head((i+.5)/n,f1,f2,Math.PI/2,0,1,0,0);X+=Math.cos(th)/n;Y+=Math.sin(th)/n}
+ return[X,Y];
+}
 let MEMO=null;
-function geometry(w,h,rho,blend,infl){
+function geometry(w,h,rho,blend,infl,tau){
+ TAU=tau||0;
  const m=Math.min(w,h),t=sm((rho-.75)/.17),f=.012+.488*blend/100,THR=.08*m;
  // sys: closure solver for given side curvatures (eh on top/bottom sides, ev on left/right) and ramp widths
  const sys=(eh,ev,f1,f2,hi)=>{
@@ -105,7 +138,7 @@ function geometry(w,h,rho,blend,infl){
   return{eh,ev,f1,f2,solve,Q,cmax:lo};
  };
  const off=E=>(w/2-E.mid[0]+E.mid[1])/2,ext=E=>(w/2-E.j1[0]+E.j2[1])/2;
- const key=[w,h,rho,blend].join();
+ const key=[w,h,rho,blend,TAU].join();
  if(!MEMO||MEMO.key!==key){
   const T=.2929*rho*m/2;
   const pass=(f1,f2)=>{
@@ -120,7 +153,17 @@ function geometry(w,h,rho,blend,infl){
    return{ref,c0,r0:ref.solve(c0)};
   };
   const p1=pass(f,f);
-  const fade=a=>1-t*(1-sm(a/THR)),f1=Math.max(f*fade(p1.r0[0]),1e-4),f2=Math.max(f*fade(p1.r0[1]),1e-4);
+  const fade=a=>1-t*(1-sm(a/THR));
+  let f1=Math.max(f*fade(p1.r0[0]),1e-4),f2=Math.max(f*fade(p1.r0[1]),1e-4);
+  if(t>0){
+   // pill zone: the short ends become one round arc, and the blend ramp on the long sides is capped so it never
+   // uses up the long side before the ends are round (otherwise flat bits come back on the ends)
+   const wide=w>=h,R=wide?w/h:h/w,lim=(g,fs)=>{const xy=wide?XY(g,fs):XY(fs,g);return wide?xy[0]/xy[1]:xy[1]/xy[0]};
+   const fs=Math.max((wide?f2:f1)*(1-t),1e-4);let fl=wide?f1:f2,cap=fl;
+   if(lim(fl,fs)>R){let lo=1e-4,hi=fl;for(let i=0;i<16;i++){const mid=(lo+hi)/2;if(lim(mid,fs)>R)hi=mid;else lo=mid}cap=lo}
+   fl-=t*(fl-cap);
+   if(wide){f1=fl;f2=fs}else{f2=fl;f1=fs}
+  }
   const p2=pass(f1,f2);
   MEMO={key,ref:p2.ref,c0:p2.c0,f1,f2,X:ext(p2.ref.Q(p2.c0)),a0:Math.max(p2.r0[0],0),b0:Math.max(p2.r0[1],0)};
  }
@@ -137,6 +180,7 @@ function geometry(w,h,rho,blend,infl){
     if(ext(cur.Q(cur.cmax))<=X)c=cur.cmax;
     else{let l=0,u=cur.cmax;for(let i=0;i<14;i++){const mid=(l+u)/2;if(ext(cur.Q(mid))<X)l=mid;else u=mid}c=l}
    }
+   c+=(cur.cmax-c)*t;
    r=cur.solve(c);
    const TB=Math.PI/2-(cur.eh*Math.max(r[0],0)+cur.ev*Math.max(r[1],0)+c*(cur.eh+cur.ev)/2);
    if(TB>=.02)break;g*=.8;
@@ -150,25 +194,29 @@ function geometry(w,h,rho,blend,infl){
  for(let i=1;i<L;i++)o.push([-q[i][0],-q[i][1]]);
  for(let i=L-2;i>=1;i--)o.push([-q[i][0],q[i][1]]);
  o.ext=ext(cur.Q(c));
- return o;
+ const od=[];for(const p of o){const l=od[od.length-1];if(!l||Math.hypot(p[0]-l[0],p[1]-l[1])>2e-3)od.push(p)}
+ while(od.length>3&&Math.hypot(od[0][0]-od[od.length-1][0],od[0][1]-od[od.length-1][1])<=2e-3)od.pop();
+ od.ext=o.ext;
+ return od;
 }
 /*END*/
 const CREAM='#F3EDE2';
 const COL=[['Ink','#1E1E1D'],['Navy','#0A1247'],['Indigo','#3B43A6'],['Petrol','#12303C'],['Sage','#557666'],['Green','#3F8E4E'],['Gold','#C4A04A'],['Orange','#EE7A38'],['Coral','#E45C44'],['Umber','#5B1A0B']];
-const D={w:260,h:260,rad:60,blend:55,infl:20,cs:50,col:0};
-const S=Object.assign({comb:false,grain:false,paper:false,inv:matchMedia('(prefers-color-scheme:dark)').matches},D);
+const D={lr:0,rad:60,blend:55,infl:20,sq:0,cs:50,col:0};
+const S=Object.assign({label:null,sz:null,comb:false,grain:false,paper:false,inv:matchMedia('(prefers-color-scheme:dark)').matches},D);
 const MAIN=[['rad','Roundness',0,100],['infl','Inflate',0,100],['blend','Blend',0,100]];
-const MORE=[['w','Width',60,400],['h','Height',60,400],['cs','Comb',10,100]];
+const MORE=[['asp','Aspect',-100,100],['sq','Squash',0,100],['cs','Comb',10,100]];
 const cols=()=>{const c=COL[S.col][1];return S.inv?{bg:c,fg:CREAM}:{bg:CREAM,fg:c}};
 
 function shape(){
- const o=geometry(S.w,S.h,S.rad/100,S.blend,S.infl),N=o.length;
+ const r=Math.pow(10,S.lr),w=260*Math.max(r,1),h=260*Math.max(1/r,1),tau=S.sq/100*5*Math.tanh(6*S.lr);
+ const o=geometry(w,h,S.rad/100,S.blend,S.infl,tau),N=o.length;
  const out=o.map((p,i)=>{const a=o[(i+N-1)%N],b=o[(i+1)%N],tx=b[0]-a[0],ty=b[1]-a[1],L=Math.hypot(tx,ty)||1;return{x:p[0],y:p[1],nx:ty/L,ny:-tx/L}});
  const kap=out.map((q,i)=>{
   const a=out[(i+N-1)%N],b=out[(i+1)%N],x1=q.x-a.x,y1=q.y-a.y,x2=b.x-q.x,y2=b.y-q.y,l1=Math.hypot(x1,y1),l2=Math.hypot(x2,y2);
   return l1<1e-9||l2<1e-9?0:Math.atan2(x1*y2-y1*x2,x1*x2+y1*y2)/((l1+l2)/2);
  });
- return{out,kap,m:Math.min(S.w,S.h)};
+ return{out,kap,m:260};
 }
 
 // textures: fine film grain and a subtle paper tooth (periodic value noise + fibers), blended with overlay
@@ -248,33 +296,79 @@ let q=0;const req=()=>{if(!q){q=1;requestAnimationFrame(()=>{q=0;draw()})}};
 
 const pal=$('#pal'),rows={};
 function addRow(host,[k,l,mn,mx]){
- const r=document.createElement('label');r.className='row';
- r.innerHTML=`<span>${l}</span><input type="range" min="${mn}" max="${mx}" step="1"><b></b>`;
- r.querySelector('input').oninput=e=>{S[k]=+e.target.value;ui();req()};
+ const asp=k==='asp',r=document.createElement(asp?'div':'label');r.className='row';
+ r.innerHTML=(asp?'<button class="val" aria-label="Aspect ratio, tap to type width and height"></button>':`<span>${l}</span>`)+`<input type="range" min="${mn}" max="${mx}" step="1"><b></b>`;
+ r.querySelector('input').oninput=e=>{
+  if(asp){let v=+e.target.value;if(Math.abs(v)<=2)v=0;S.lr=v/100;S.label=null;S.sz=null}else S[k]=+e.target.value;
+  ui();req()};
  host.append(r);rows[k]=r;
 }
+function fmt(r){
+ if(Math.abs(Math.log10(r))<.0005)return'1:1';
+ const big=r>=1,n=big?r:1/r,t=Math.abs(n-Math.round(n))<.05?String(Math.round(n)):n.toFixed(1);
+ return big?t+':1':'1:'+t;
+}
+const gcd=(a,b)=>b?gcd(b,a%b):a;
+const ared=$('#ared');
+function closePop(){pal.classList.remove('open');ared.classList.remove('open');document.activeElement&&document.activeElement.blur&&document.activeElement.blur()}
+function applyAR(){
+ const W=parseFloat($('#aw').value),H=parseFloat($('#ah').value);
+ if(!(W>0&&H>0))return false;
+ const r=W/H,c=Math.min(10,Math.max(.1,r));S.lr=Math.log10(c);S.label=null;S.sz=c===r?[W,H]:null;
+ if(c===r){const A=Math.round(W*100),B=Math.round(H*100),d=gcd(A,B)||1;if(A/d<=50&&B/d<=50)S.label=(A/d)+':'+(B/d)}
+ ui();req();return true;
+}
 MAIN.forEach(d=>addRow($('#main'),d));MORE.forEach(d=>addRow($('#more'),d));
+rows.asp.querySelector('.val').onclick=()=>{
+ if(ared.classList.contains('open')){closePop();return}
+ pal.classList.remove('open');
+ const r=Math.pow(10,S.lr);$('#aw').value=Math.round(260*Math.max(r,1));$('#ah').value=Math.round(260*Math.max(1/r,1));
+ ared.classList.add('open');$('#aw').focus();$('#aw').select();
+};
+$('#aok').onclick=()=>{if(applyAR())closePop()};
+$('#aw').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();$('#ah').focus();$('#ah').select()}};
+$('#ah').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();if(applyAR())closePop()}};
 COL.forEach(([n,c],i)=>{const b=document.createElement('button');b.title=n;b.setAttribute('aria-label',n);b.style.background=c;b.onclick=()=>{S.col=i;ui();req()};$('#sws').append(b)});
 let lastCol='';
 function ui(){
  const{bg,fg}=cols();
  if(lastCol!==bg+fg){lastCol=bg+fg;root.style.setProperty('--bg',bg);root.style.setProperty('--fg',fg)}
- for(const k in rows){const i=rows[k].querySelector('input');if(+i.value!==S[k])i.value=S[k];const v=k==='w'||k==='h'?S[k]:'',b=rows[k].querySelector('b');if(b.textContent!==''+v)b.textContent=v}
+ for(const k in rows){if(k==='asp')continue;const i=rows[k].querySelector('input');if(+i.value!==S[k])i.value=S[k]}
+ {const i=rows.asp.querySelector('input'),v=Math.round(S.lr*100);if(+i.value!==v)i.value=v;const b=rows.asp.querySelector('.val'),t=S.label||fmt(Math.pow(10,S.lr));if(b.textContent!==t)b.textContent=t}
  rows.cs.style.display=S.comb?'':'none';
  [...$('#sws').children].forEach((b,i)=>b.classList.toggle('on',i===S.col));
  $('#comb').setAttribute('aria-pressed',S.comb);
  $('#grain').classList.toggle('on',S.grain);$('#paper').classList.toggle('on',S.paper);
 }
-const bare=()=>{app.classList.toggle('bare');pal.classList.remove('open');setPad();req()};
+const bare=()=>{app.classList.toggle('bare');closePop();setPad();req()};
 $('#comb').onclick=()=>{S.comb=!S.comb;ui();setPad();req()};
 $('#theme').onclick=()=>{S.inv=!S.inv;ui();req()};
-$('#pbtn').onclick=()=>pal.classList.toggle('open');
+$('#pbtn').onclick=()=>{ared.classList.remove('open');pal.classList.toggle('open')};
 $('#grain').onclick=()=>{S.grain=!S.grain;ui();req()};
 $('#paper').onclick=()=>{S.paper=!S.paper;ui();req()};
 $('#grab').onclick=bare;
+function svgText(){
+ const{out}=shape(),P=out.map(q=>[q.x,q.y]),N=P.length;
+ let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;for(const p of P){x0=Math.min(x0,p[0]);x1=Math.max(x1,p[0]);y0=Math.min(y0,p[1]);y1=Math.max(y1,p[1])}
+ const W=x1-x0,H=y1-y0,k=S.sz?S.sz[0]/W:1,f=v=>(+v.toFixed(3)).toString(),X=p=>f((p[0]-x0)*k),Y=p=>f((p[1]-y0)*k);
+ let d='M'+X(P[0])+' '+Y(P[0]);
+ for(let i=0;i<N;i++){
+  const a=P[(i+N-1)%N],b=P[i],c=P[(i+1)%N],e=P[(i+2)%N];
+  const c1=[b[0]+(c[0]-a[0])/6,b[1]+(c[1]-a[1])/6],c2=[c[0]-(e[0]-b[0])/6,c[1]-(e[1]-b[1])/6];
+  d+='C'+X(c1)+' '+Y(c1)+' '+X(c2)+' '+Y(c2)+' '+X(c)+' '+Y(c);
+ }
+ const w=f(W*k),h=f(H*k),ow=S.sz?f(S.sz[0]):w,oh=S.sz?f(S.sz[1]):h;
+ return`<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" width="${ow}" height="${oh}" viewBox="0 0 ${w} ${h}">\n<path fill="${cols().fg}" d="${d}Z"/>\n</svg>\n`;
+}
+$('#svg').onclick=async()=>{
+ const name='squircle-'+(S.label||fmt(Math.pow(10,S.lr))).replace(':','x')+'.svg',blob=new Blob([svgText()],{type:'image/svg+xml'});
+ try{const file=new File([blob],name,{type:'image/svg+xml'});
+  if(navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file]});return}}catch(e){if(e&&e.name==='AbortError')return}
+ const u=URL.createObjectURL(blob),a=document.createElement('a');a.href=u;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),2000);
+};
 $('#size').onclick=()=>{panel.classList.toggle('more');setPad();req()};
-$('#reset').onclick=()=>{Object.assign(S,D,{col:S.col});ui();req()};
-cv.addEventListener('click',()=>{if(pal.classList.contains('open'))pal.classList.remove('open');else bare()});
+$('#reset').onclick=()=>{Object.assign(S,D,{col:S.col,label:null,sz:null});ui();req()};
+cv.addEventListener('click',()=>{if(pal.classList.contains('open')||ared.classList.contains('open'))closePop();else bare()});
 addEventListener('keydown',e=>{if(e.key==='h'||e.key==='H')bare()});
 new ResizeObserver(()=>{size();setPad();pad=padT;req()}).observe(cv);
 new ResizeObserver(()=>{setPad();req()}).observe(panel);
