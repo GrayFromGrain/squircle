@@ -204,8 +204,8 @@ const CREAM='#F3EDE2';
 const COL=[['Ink','#1E1E1D'],['Navy','#0A1247'],['Indigo','#3B43A6'],['Petrol','#12303C'],['Sage','#557666'],['Green','#3F8E4E'],['Gold','#C4A04A'],['Orange','#EE7A38'],['Coral','#E45C44'],['Umber','#5B1A0B']];
 const D={lr:0,rad:60,blend:55,infl:20,sq:0,cs:50,col:0};
 const S=Object.assign({label:null,sz:null,comb:false,grain:false,paper:false,inv:matchMedia('(prefers-color-scheme:dark)').matches},D);
-const MAIN=[['rad','Roundness',0,100],['infl','Inflate',0,100],['blend','Blend',0,100]];
-const MORE=[['asp','Aspect',-100,100],['sq','Squash',0,100],['cs','Comb',10,100]];
+const MAIN=[['rad','Roundness',0,100],['infl','Inflate',0,100],['asp','Aspect',-100,100]];
+const MORE=[['blend','Blend',0,100],['sq','Squash',0,100],['cs','Comb',10,100]];
 const cols=()=>{const c=COL[S.col][1];return S.inv?{bg:c,fg:CREAM}:{bg:CREAM,fg:c}};
 
 function shape(){
@@ -299,7 +299,7 @@ function addRow(host,[k,l,mn,mx]){
  const asp=k==='asp',r=document.createElement(asp?'div':'label');r.className='row';
  r.innerHTML=(asp?'<button class="val" aria-label="Aspect ratio, tap to type width and height"></button>':`<span>${l}</span>`)+`<input type="range" min="${mn}" max="${mx}" step="1"><b></b>`;
  r.querySelector('input').oninput=e=>{
-  if(asp){let v=+e.target.value;if(Math.abs(v)<=2)v=0;S.lr=v/100;S.label=null;S.sz=null}else S[k]=+e.target.value;
+  if(asp){let v=+e.target.value;if(Math.abs(v)<=2)v=0;S.lr=-v/100;S.label=null;S.sz=null}else S[k]=+e.target.value;
   ui();req()};
  host.append(r);rows[k]=r;
 }
@@ -334,7 +334,7 @@ function ui(){
  const{bg,fg}=cols();
  if(lastCol!==bg+fg){lastCol=bg+fg;root.style.setProperty('--bg',bg);root.style.setProperty('--fg',fg)}
  for(const k in rows){if(k==='asp')continue;const i=rows[k].querySelector('input');if(+i.value!==S[k])i.value=S[k]}
- {const i=rows.asp.querySelector('input'),v=Math.round(S.lr*100);if(+i.value!==v)i.value=v;const b=rows.asp.querySelector('.val'),t=S.label||fmt(Math.pow(10,S.lr));if(b.textContent!==t)b.textContent=t}
+ {const i=rows.asp.querySelector('input'),v=Math.round(-S.lr*100)||0;if(+i.value!==v)i.value=v;const b=rows.asp.querySelector('.val'),t=S.label||fmt(Math.pow(10,S.lr));if(b.textContent!==t)b.textContent=t}
  rows.cs.style.display=S.comb?'':'none';
  [...$('#sws').children].forEach((b,i)=>b.classList.toggle('on',i===S.col));
  $('#comb').setAttribute('aria-pressed',S.comb);
@@ -366,7 +366,7 @@ $('#svg').onclick=async()=>{
   if(navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file]});return}}catch(e){if(e&&e.name==='AbortError')return}
  const u=URL.createObjectURL(blob),a=document.createElement('a');a.href=u;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),2000);
 };
-$('#size').onclick=()=>{panel.classList.toggle('more');setPad();req()};
+$('#size').onclick=()=>{$('#size').textContent=panel.classList.toggle('more')?'Less':'More';setPad();req()};
 $('#reset').onclick=()=>{Object.assign(S,D,{col:S.col,label:null,sz:null});ui();req()};
 cv.addEventListener('click',()=>{if(pal.classList.contains('open')||ared.classList.contains('open'))closePop();else bare()});
 addEventListener('keydown',e=>{if(e.key==='h'||e.key==='H')bare()});
